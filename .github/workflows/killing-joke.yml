@@ -1,0 +1,158 @@
+name: Batman The Killing Joke (2016) 1080p -> Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "منبع: auto = اول ۱، اگه شکست خورد ۲"
+        required: true
+        default: auto
+        type: choice
+        options: ["auto", "1", "2"]
+      tag:
+        description: "تگ ریلیز"
+        required: true
+        default: batman-the-killing-joke-2016-1080p
+      timeout_minutes:
+        description: "حداکثر زمان هر تلاش (دقیقه)"
+        required: true
+        default: "30"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: killing-joke-release
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    env:
+      SOURCE: ${{ inputs.source }}
+      H1: 2816C5668C9E8306E40F05654E8B9258CFC9993A   # 1337x / YTS 1.2G mp4
+      H2: 5766CADB918BC4FCCFFB66A76D31A971C6730269   # TPB / JYK 1.93G mkv
+      NAME1: Batman.The.Killing.Joke.2016.1080p.BluRay.x264-YTS
+      NAME2: Batman.The.Killing.Joke.2016.1080p.BluRay.x264.DTS-JYK
+      TRACKERS: >-
+        udp://tracker.opentrackr.org:1337/announce,udp://open.stealth.si:80/announce,udp://tracker.torrent.eu.org:451/announce,udp://tracker.bittor.pw:1337/announce,udp://exodus.desync.com:6969,udp://tracker.openbittorrent.com:6969/announce,udp://tracker.internetwarriors.net:1337,udp://9.rarbg.com:2710/announce,udp://p4p.arenabg.com:1337,udp://tracker.dler.org:6969/announce
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+                      /usr/local/lib/node_modules /opt/az
+          df -h /
+
+      - name: Install aria2
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aria2 curl
+          aria2c --version | head -1
+
+      - name: Download torrent (with fallback)
+        timeout-minutes: 100
+        run: |
+          set -uo pipefail
+          TO=$(( ${{ inputs.timeout_minutes }} * 60 ))
+
+          get_torrent() {          # $1=infohash  $2=output file
+            for u in \
+              "https://itorrents.org/torrent/$1.torrent" \
+              "https://itorrents.net/torrent/$1.torrent" \
+              "http://btcache.me/torrent/$1" \
+              "http://torrage.info/torrent.php?h=$1"
+            do
+              if curl -fsSL --max-time 45 -o "$2" "$u" \
+                 && [ "$(stat -c%s "$2" 2>/dev/null || echo 0)" -gt 1000 ]; then
+                echo "metadata OK from $u"
+                return 0
+              fi
+            done
+            echo "no .torrent mirror reachable"
+            return 1
+          }
+
+          try_hash() {             # $1=infohash  $2=name
+            local h="$1" n="$2" src
+            mkdir -p "out/$n"
+            if get_torrent "$h" "out/$n.torrent"; then
+              src="out/$n.torrent"
+            else
+              src="magnet:?xt=urn:btih:$h&dn=$n&tr=$(echo "$TRACKERS" | sed 's/,/\&tr=/g')"
+            fi
+            timeout "$TO" aria2c "$src" \
+              --dir="out/$n" \
+              --seed-time=0 \
+              --enable-dht=true --dht-listen-port=6881-6999 \
+              --bt-enable-lpd=true --bt-max-peers=120 \
+              --bt-tracker="$TRACKERS" \
+              --bt-stop-timeout=420 \
+              --file-allocation=none --allow-overwrite=true \
+              --auto-file-renaming=false --summary-interval=30 \
+              --console-log-level=warn || echo "aria2c exited $?"
+          }
+
+          have_video() {           # $1=name
+            [ -n "$(find "out/$1" -type f \
+              \( -iname '*.mp4' -o -iname '*.mkv' \) -size +300M \
+              -print -quit 2>/dev/null)" ]
+          }
+
+          OK=""
+          if [ "$SOURCE" = "auto" ] || [ "$SOURCE" = "1" ]; then
+            echo "::group::Attempt 1 - 1337x/YTS (1.2G mp4)"
+            try_hash "$H1" "$NAME1"
+            have_video "$NAME1" && OK=1
+            echo "::endgroup::"
+          fi
+
+          if [ -z "$OK" ] && { [ "$SOURCE" = "auto" ] || [ "$SOURCE" = "2" ]; }; then
+            echo "::group::Attempt 2 - TPB/JYK (1.93G mkv)"
+            try_hash "$H2" "$NAME2"
+            have_video "$NAME2" && OK=2
+            echo "::endgroup::"
+          fi
+
+          if [ -z "$OK" ]; then
+            echo "::error::both sources failed - no video >=300MB"
+            du -sh out/* 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "SOURCE_USED=$OK" >> "$GITHUB_ENV"
+          echo "picked source $OK"
+          find out -type f -size +1M -printf '%s\t%p\n' | sort -rn | head -20
+
+      - name: Stage release files
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ "$SOURCE_USED" = "1" ]; then
+            v=$(find out/"$NAME1" -type f -iname '*.mp4' -size +300M | head -1)
+            cp "$v" "dist/Batman.The.Killing.Joke.2016.1080p.BluRay.x264-YTS.mp4"
+          else
+            v=$(find out/"$NAME2" -type f -iname '*.mkv' -size +300M | head -1)
+            cp "$v" "dist/Batman.The.Killing.Joke.2016.1080p.BluRay.x264.DTS-JYK.mkv"
+            find out/"$NAME2" -type f -iname '*English*.srt' -exec \
+              cp {} "dist/Batman.The.Killing.Joke.2016.English.srt" \; || true
+          fi
+          ls -lh dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: Batman: The Killing Joke (2016) 1080p BluRay
+          make_latest: true
+          files: dist/*
+          body: |
+            Batman: The Killing Joke (2016) — 1920x1080, زبان اصلی (English)
+
+            - منبع: ${{ env.SOURCE_USED == '1' && '1337x / YTS (mp4, 1.2 GB)' || 'The Pirate Bay / JYK (mkv, DTS 5.1)' }}
+            - مدت: 1h 16m · فریم‌ریت 23.976
+            - ساب: انگلیسی (در صورت وجود به‌عنوان فایل جدا پیوست شده)
+            - دانلود از این ریلیز فقط با کلیک روی asset انجام می‌شود؛ سقف هر فایل در گیت‌هاب ۲ گیگابایت است.
