@@ -152,7 +152,6 @@ jobs:
           body: |
             Batman: The Killing Joke (2016) — 1920x1080، زبان اصلی (English)
 
-            - منبع: ${{ env.SOURCE_USED == '1' && '1337x / YTS (mp4, 1.2 GB)' || 'The Pirate Bay / JYK (mkv, DTS 5.1)' }}
             - مدت: 1h 16m · فریم‌ریت 23.976
             - ساب: انگلیسی (در صورت وجود به‌عنوان فایل جدا پیوست شده)
             - سقف هر فایل asset در گیت‌هاب ۲ گیگابایت است.
