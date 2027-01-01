@@ -1,4 +1,4 @@
-name: Batman The Killing Joke (2016) 1080p -> Release
+name: Trauma (2017) 1080p -> Release
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
       tag:
         description: "تگ ریلیز"
         required: true
-        default: batman-the-killing-joke-2016-1080p
+        default: trauma-2017-1080p
       timeout_minutes:
         description: "حداکثر زمان هر تلاش (دقیقه)"
         required: true
@@ -22,7 +22,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: killing-joke-release
+  group: trauma-2017-release
   cancel-in-progress: false
 
 jobs:
@@ -32,10 +32,10 @@ jobs:
 
     env:
       SOURCE: ${{ inputs.source }}
-      H1: 2816C5668C9E8306E40F05654E8B9258CFC9993A   # 1337x / YTS 1.2G mp4
-      H2: 5766CADB918BC4FCCFFB66A76D31A971C6730269   # TPB / JYK 1.93G mkv
-      NAME1: Batman.The.Killing.Joke.2016.1080p.BluRay.x264-YTS
-      NAME2: Batman.The.Killing.Joke.2016.1080p.BluRay.x264.DTS-JYK
+      H1: EFDD52ED5961F1F188B21EBDB5F77DB3F854247D   # bt4g / YTS 1.97G mp4 + eng srt
+      H2: 3AC85550A2E4C997B7B4336C9EAE54A82CD70468   # bt4g / HANDJOB 8.42G mkv
+      NAME1: Trauma.2017.1080p.BluRay.x264.AAC5.1-YTS
+      NAME2: Trauma.2017.1080p.BluRay.x264-HANDJOB
       TRACKERS: >-
         udp://tracker.opentrackr.org:1337/announce,udp://open.stealth.si:80/announce,udp://tracker.torrent.eu.org:451/announce,udp://tracker.bittor.pw:1337/announce,udp://exodus.desync.com:6969,udp://tracker.openbittorrent.com:6969/announce,udp://tracker.internetwarriors.net:1337,udp://9.rarbg.com:2710/announce,udp://p4p.arenabg.com:1337,udp://tracker.dler.org:6969/announce
 
@@ -104,14 +104,14 @@ jobs:
 
           OK=""
           if [ "$SOURCE" = "auto" ] || [ "$SOURCE" = "1" ]; then
-            echo "::group::Attempt 1 - 1337x/YTS (1.2G mp4)"
+            echo "::group::Attempt 1 - YTS (1.97G mp4)"
             try_hash "$H1" "$NAME1"
             have_video "$NAME1" && OK=1
             echo "::endgroup::"
           fi
 
           if [ -z "$OK" ] && { [ "$SOURCE" = "auto" ] || [ "$SOURCE" = "2" ]; }; then
-            echo "::group::Attempt 2 - TPB/JYK (1.93G mkv)"
+            echo "::group::Attempt 2 - HANDJOB (8.42G mkv)"
             try_hash "$H2" "$NAME2"
             have_video "$NAME2" && OK=2
             echo "::endgroup::"
@@ -131,14 +131,24 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          LIMIT=$(( 1900 * 1024 * 1024 ))   # زیر سقف ۲ گیگابایتی asset گیت‌هاب
+
           if [ "$SOURCE_USED" = "1" ]; then
             v=$(find out/"$NAME1" -type f -iname '*.mp4' -size +300M | head -1)
-            cp "$v" "dist/Batman.The.Killing.Joke.2016.1080p.BluRay.x264-YTS.mp4"
+            cp "$v" "dist/Trauma.2017.1080p.BluRay.x264.AAC5.1-YTS.mp4"
+            find out/"$NAME1" -type f -iname '*.srt' -exec \
+              cp {} "dist/Trauma.2017.1080p.BluRay.x264.AAC5.1-YTS.English.srt" \; || true
           else
             v=$(find out/"$NAME2" -type f -iname '*.mkv' -size +300M | head -1)
-            cp "$v" "dist/Batman.The.Killing.Joke.2016.1080p.BluRay.x264.DTS-JYK.mkv"
+            base="Trauma.2017.1080p.BluRay.x264-HANDJOB.mkv"
+            if [ "$(stat -c%s "$v")" -gt "$LIMIT" ]; then
+              echo "file too big for a single asset - splitting"
+              split -b 1900M -d -a 2 "$v" "dist/$base.part"
+            else
+              cp "$v" "dist/$base"
+            fi
             find out/"$NAME2" -type f -iname '*English*.srt' -exec \
-              cp {} "dist/Batman.The.Killing.Joke.2016.English.srt" \; || true
+              cp {} "dist/Trauma.2017.1080p.BluRay.x264-HANDJOB.English.srt" \; || true
           fi
           ls -lh dist
 
@@ -146,12 +156,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag }}
-          name: "Batman: The Killing Joke (2016) 1080p BluRay"
+          name: "Trauma (2017) 1080p BluRay"
           make_latest: true
           files: dist/*
           body: |
-            Batman: The Killing Joke (2016) — 1920x1080، زبان اصلی (English)
+            Trauma (2017) — 1080p، صدا اسپانیایی (زبان اصلی)، زیرنویس انگلیسی در صورت وجود
 
-            - مدت: 1h 16m · فریم‌ریت 23.976
-            - ساب: انگلیسی (در صورت وجود به‌عنوان فایل جدا پیوست شده)
-            - سقف هر فایل asset در گیت‌هاب ۲ گیگابایت است.
+            - کارگردان: Lucio A. Rojas · مدت: 1h 47m · فریم‌ریت 23.976
+            - سقف هر asset در گیت‌هاب ۲ گیگابایت است؛ اگر فایل به‌صورت part00/part01… آپلود شده، بعد از دانلود همه را در یک پوشه بگذار و اجرا کن:
+              `cat Trauma.2017.1080p.BluRay.x264-HANDJOB.mkv.part* > Trauma.2017.1080p.BluRay.x264-HANDJOB.mkv`
